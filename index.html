@@ -1,0 +1,161 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8"/>
+  <title>Clinic Portal Demo</title>
+  <style>
+    body { font-family: Arial; max-width: 900px; margin: 24px auto; }
+    input, button { padding: 8px; margin: 6px 0; }
+    table { border-collapse: collapse; width: 100%; margin-top: 12px; }
+    th, td { border: 1px solid #ddd; padding: 8px; }
+    th { text-align: left; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; }
+    .card { border: 1px solid #ddd; padding: 12px; border-radius: 10px; margin-top: 14px; }
+    .ok { color: green; }
+    .err { color: red; }
+  </style>
+</head>
+<body>
+  <h2>Book Doctor Appointment (Demo)</h2>
+
+  <div class="card">
+    <h3>1) Search Availability</h3>
+    <div class="row">
+      <div>
+        <div>Doctor Name or Speciality</div>
+        <input id="q" placeholder="e.g., cardiology or priya" />
+      </div>
+      <div>
+        <div>Select Date</div>
+        <!-- Calendar Picker -->
+        <input type="date" id="d" required />
+      </div>
+      <div style="align-self:end;">
+        <button onclick="searchAvail()">Search</button>
+      </div>
+    </div>
+    <div id="searchMsg"></div>
+
+    <table id="tbl" style="display:none;">
+      <thead>
+        <tr>
+          <th>Select</th><th>Doctor</th><th>Speciality</th><th>Clinic</th><th>Day</th><th>Time</th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h3>2) Book Appointment</h3>
+    <div class="row">
+      <div>
+        <div>Patient ID</div>
+        <input id="patient_id" value="1"/>
+      </div>
+      <div>
+        <div>Select Time (15-min slot)</div>
+        <!-- ✅ Time Picker with 15-min step -->
+        <input type="time" id="t" step="900" required />
+      </div>
+      <div style="align-self:end;">
+        <button onclick="book()">Book</button>
+      </div>
+    </div>
+    <div id="bookMsg"></div>
+  </div>
+
+<script>
+let selected = null;
+
+/* ✅ Automatically set today's date as minimum */
+const today = new Date().toISOString().split("T")[0];
+document.getElementById("d").setAttribute("min", today);
+document.getElementById("d").value = today;
+
+function setMsg(id, text, ok=true) {
+  const el = document.getElementById(id);
+  el.className = ok ? "ok" : "err";
+  el.textContent = text;
+}
+
+async function searchAvail() {
+  selected = null;
+  document.getElementById("tbody").innerHTML = "";
+  document.getElementById("tbl").style.display = "none";
+
+  const q = document.getElementById("q").value.trim();
+  const d = document.getElementById("d").value;
+
+  if (!q || !d) {
+    setMsg("searchMsg","Enter doctor/speciality and select date", false);
+    return;
+  }
+
+  const res = await fetch(`/api/availability?q=${encodeURIComponent(q)}&date=${encodeURIComponent(d)}`);
+  const data = await res.json();
+
+  if (!data.ok) {
+    setMsg("searchMsg", data.error, false);
+    return;
+  }
+
+  setMsg("searchMsg", `Found ${data.results.length} schedules on ${data.day}`, true);
+
+  const tbody = document.getElementById("tbody");
+
+  data.results.forEach((r, idx) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td><input type="radio" name="pick" onclick='pick(${idx})'></td>
+      <td>${r.doctor_name} (ID ${r.doctor_id})</td>
+      <td>${r.speciality}</td>
+      <td>${r.clinic_name} (ID ${r.clinic_id})</td>
+      <td>${r.day}</td>
+      <td>${r.start_time}-${r.end_time}</td>
+    `;
+    tr.dataset.row = JSON.stringify(r);
+    tbody.appendChild(tr);
+  });
+
+  document.getElementById("tbl").style.display = data.results.length ? "table" : "none";
+}
+
+function pick(idx) {
+  const rows = document.querySelectorAll("#tbody tr");
+  selected = JSON.parse(rows[idx].dataset.row);
+  setMsg("bookMsg", `Selected ${selected.doctor_name} @ ${selected.clinic_name}`, true);
+}
+
+async function book() {
+  if (!selected) {
+    setMsg("bookMsg","Select a doctor row first.", false);
+    return;
+  }
+
+  const payload = {
+    patient_id: document.getElementById("patient_id").value.trim(),
+    doctor_id: selected.doctor_id,
+    clinic_id: selected.clinic_id,
+    date: document.getElementById("d").value,
+    time: document.getElementById("t").value
+  };
+
+  const res = await fetch("/api/appointments", {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify(payload)
+  });
+
+  const data = await res.json();
+
+  if (!data.ok) {
+    setMsg("bookMsg", data.error, false);
+    return;
+  }
+
+  setMsg("bookMsg", `✅ BOOKED! appointment_id=${data.appointment_id}`, true);
+}
+</script>
+</body>
+</html>
